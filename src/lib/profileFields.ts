@@ -24,6 +24,23 @@ export interface ProfileField {
   appliesTo?: UserType;
 }
 
+export const COMMUNITY_ORG_TYPES = [
+  'Nonprofit',
+  'Community Service Organization',
+  'School-Affiliated Student Group',
+  'Corporation',
+  'Foundation',
+  'Other',
+] as const;
+
+export type CommunityOrgType = (typeof COMMUNITY_ORG_TYPES)[number];
+
+export function formatEinInput(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 9);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+}
+
 export const RESOURCE_CATEGORIES = [
   'Hygiene', 'Nonperishable Food', 'School Supplies', 'Hair Care',
   'Clothing', 'Technology', 'Art Supplies', 'Furniture',

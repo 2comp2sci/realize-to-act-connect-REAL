@@ -57,6 +57,7 @@ export default function Search({ connections, setConnections, user }: SearchProp
                 name: data.orgName ?? data.contactName ?? 'Unnamed Organization',
                 avatar: data.avatar ?? BROADCAST_AVATAR,
                 description: data.about ?? data.description ?? '',
+                communityOrgType: data.communityOrgType ?? '',
                 distance: data.location ?? 'N/A',
                 distanceValue: 0,
                 category: data.category ?? '',
@@ -618,6 +619,9 @@ export default function Search({ connections, setConnections, user }: SearchProp
                             <Tag label="Connected" variant="status-approved" />
                           ) : (
                             <Tag label="Active Partner" variant="status-pending" />
+                          )}
+                          {item.communityOrgType && (
+                            <Tag label={item.communityOrgType} variant="neutral" />
                           )}
                         </div>
 

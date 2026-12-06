@@ -127,6 +127,15 @@ export default function Profile({ user, onLogout, connections, chatCount, onUpda
               </div>
               <div>
                 <h3 className="text-xl font-bold text-brand-dark">{user.name}</h3>
+                {user.type === 'community-partner' && user.communityOrgType && (
+                  <div className="mt-1">
+                    <Tag
+                      label={user.communityOrgType === 'Other' && user.communityOrgTypeOther ? user.communityOrgTypeOther : user.communityOrgType}
+                      variant="subtle"
+                      size="sm"
+                    />
+                  </div>
+                )}
                 <div className="space-y-1 mt-2">
                   <div className="flex items-center gap-2 text-sm text-slate-500">
                     <MapPin size={16} className="text-brand-primary" />

@@ -18,6 +18,9 @@ export interface User {
   role?: string;
   phone?: string;
   about?: string;
+  communityOrgType?: string;
+  communityOrgTypeOther?: string;
+  ein?: string;
   state?: string;
   availability?: AvailabilitySlot[];
   dropOffLocation?: string;

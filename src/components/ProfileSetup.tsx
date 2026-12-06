@@ -3,10 +3,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   Building2, Truck, Users, Clock, MapPin, 
   FileText, CheckCircle2, ArrowRight, X, 
-  School, Heart, Mail, Phone, Check, AlertCircle, ArrowLeft, Lock
+  School, Heart, Mail, Phone, Check, AlertCircle, ArrowLeft, Lock,
+  ShieldCheck, ChevronDown
 } from 'lucide-react';
 import { cn, EMPTY_AVAILABILITY } from '../lib/utils';
 import { User, AvailabilitySlot } from '../types';
+import { COMMUNITY_ORG_TYPES, formatEinInput } from '../lib/profileFields';
 import AuthCarousel from './AuthCarousel';
 
 interface ProfileSetupProps {
@@ -27,6 +29,9 @@ export default function ProfileSetup({ user, onComplete, onSkip }: ProfileSetupP
 
   // Form states initialized with existing user properties
   const [name, setName] = useState(user.name || '');
+  const [communityOrgType, setCommunityOrgType] = useState(user.communityOrgType || COMMUNITY_ORG_TYPES[0]);
+  const [communityOrgTypeOther, setCommunityOrgTypeOther] = useState(user.communityOrgTypeOther || '');
+  const [ein, setEin] = useState(user.ein || '');
   const [contactName, setContactName] = useState(user.contactName || '');
   const [contactRole, setContactRole] = useState(user.contactRole || '');
   const [phone, setPhone] = useState(user.phone || '');
@@ -98,6 +103,19 @@ export default function ProfileSetup({ user, onComplete, onSkip }: ProfileSetupP
       setStepError('Please provide your organization name to continue.');
       return;
     }
+    if (user.type === 'community-partner') {
+      if (communityOrgType === 'Nonprofit') {
+        const einDigits = ein.replace(/\D/g, '');
+        if (einDigits.length !== 9) {
+          setStepError('Please enter a valid 9-digit EIN number (e.g. 12-3456789).');
+          return;
+        }
+      }
+      if (!about.trim()) {
+        setStepError('Please enter your mission statement to continue.');
+        return;
+      }
+    }
     if (!location.trim()) {
       setStepError('Please specify your city or address location.');
       return;
@@ -131,6 +149,11 @@ export default function ProfileSetup({ user, onComplete, onSkip }: ProfileSetupP
       phone: phone.trim() || user.phone,
       location: location.trim() || user.location,
       about: about.trim() || user.about,
+      ...(user.type === 'community-partner' ? {
+        communityOrgType,
+        ...(communityOrgType === 'Nonprofit' && ein.trim() ? { ein: ein.trim() } : {}),
+        ...(communityOrgType === 'Other' && communityOrgTypeOther.trim() ? { communityOrgTypeOther: communityOrgTypeOther.trim() } : {}),
+      } : {}),
       dropOffLocation: dropOffLocation.trim(),
       dropOffDetails: dropOffDetails.trim(),
       teamEmails,
@@ -340,18 +363,97 @@ export default function ProfileSetup({ user, onComplete, onSkip }: ProfileSetupP
                       />
                     </div>
 
+                    {user.type === 'community-partner' && (
+                      <>
+                        <div className="sm:col-span-2">
+                          <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                            <Building2 size={13} className="text-brand-primary" />
+                            <span>Type of Community Organization*</span>
+                          </label>
+                          <div className="relative">
+                            <select
+                              value={communityOrgType}
+                              onChange={(e) => {
+                                setCommunityOrgType(e.target.value);
+                                if (stepError) setStepError('');
+                              }}
+                              className="w-full px-3.5 py-2.5 pr-10 rounded-[5px] border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-brand-primary/20 text-sm text-slate-900 appearance-none cursor-pointer"
+                            >
+                              {COMMUNITY_ORG_TYPES.map((typeOption) => (
+                                <option key={typeOption} value={typeOption}>
+                                  {typeOption}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                          </div>
+                        </div>
+
+                        {communityOrgType === 'Other' && (
+                          <div className="sm:col-span-2">
+                            <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                              Specify Organization Type
+                            </label>
+                            <input
+                              type="text"
+                              value={communityOrgTypeOther}
+                              onChange={(e) => setCommunityOrgTypeOther(e.target.value)}
+                              placeholder="e.g. Faith-Based Initiative, Civic Club"
+                              className="w-full px-3.5 py-2.5 rounded-[5px] border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 text-sm"
+                            />
+                          </div>
+                        )}
+
+                        {communityOrgType === 'Nonprofit' && (
+                          <div className="sm:col-span-2 p-4 rounded-[5px] border border-slate-200 bg-slate-50/40 space-y-2.5">
+                            <div className="flex items-center gap-2">
+                              <ShieldCheck size={15} className="text-brand-primary shrink-0" />
+                              <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                                Nonprofit Registration
+                              </span>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                                EIN Number: {ein || '_____'} *
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={10}
+                                value={ein}
+                                onChange={(e) => {
+                                  setEin(formatEinInput(e.target.value));
+                                  if (stepError) setStepError('');
+                                }}
+                                placeholder="e.g. 12-3456789"
+                                className="w-full px-3.5 py-2.5 rounded-[5px] border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-brand-primary/20 text-sm"
+                              />
+                              <p className="text-xs text-slate-500 mt-1.5">
+                                9-digit Employer Identification Number (Tax ID).
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+
                     <div className="sm:col-span-2">
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 flex items-center gap-1.5">
                         <FileText size={13} className="text-brand-primary" />
-                        {user.type === 'school' ? 'About School District' : 'Mission Statement / About Organization'}
+                        {user.type === 'school' ? 'About School District' : 'Mission Statement*'}
                       </label>
                       <textarea 
-                        rows={2}
+                        rows={3}
                         value={about}
-                        onChange={(e) => setAbout(e.target.value)}
+                        onChange={(e) => {
+                          setAbout(e.target.value);
+                          if (stepError) setStepError('');
+                        }}
                         placeholder={user.type === 'school' 
                           ? "Describe your school community, demographics, and primary support programs..."
-                          : "State your organization's mission and how you partner to serve students..."}
+                          : communityOrgType === 'Nonprofit'
+                            ? "Describe your nonprofit's mission to support youth and share resources..."
+                            : "Describe your organization's mission to support youth and share resources..."}
                         className="w-full px-3.5 py-2.5 rounded-[5px] border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 text-sm leading-relaxed"
                       />
                     </div>
