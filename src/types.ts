@@ -96,6 +96,47 @@ export interface SchoolResourceRequest {
   };
 }
 
+// --- Itemized supply requests (src/data/requestCatalog.ts, src/lib/requestItems.ts) ---
+
+// The answer to a tick-the-options follow-up question.
+export interface RequestAnswer {
+  questionId: string;
+  question: string;
+  values: string[];
+}
+
+// The answer to a free-text follow-up.
+export interface RequestDetail {
+  fieldId: string;
+  label: string;
+  value: string;
+}
+
+// One selected node of the request, nested as picked: category → subtype →
+// sub-subtype. Final types carry the quantity; any level can carry answers.
+export interface RequestTreeNode {
+  id: string;
+  label: string;
+  quantity: number | null;   // set on final types only
+  unit: string | null;
+  answers: RequestAnswer[];
+  details: RequestDetail[];
+  children: RequestTreeNode[];
+}
+
+// One final type flattened out of the tree, for lists and totals.
+export interface RequestLineItem {
+  categoryId: string;
+  categoryLabel: string;
+  pathIds: string[];      // below the category, e.g. ['notebooks', 'wide-ruled', 'spiral']
+  pathLabels: string[];   // e.g. ['Notebooks', 'Wide-ruled', 'Spiral']
+  label: string;          // e.g. "Notebooks › Wide-ruled › Spiral"
+  quantity: number | null; // null for description-only entries ("Other")
+  unit: string | null;
+  answers: RequestAnswer[];
+  details: RequestDetail[];
+}
+
 // A line item on a community partner's supply offer (src/Requests.tsx).
 export interface OfferedItem {
   item: string;
@@ -125,6 +166,10 @@ export interface ConnectionRequest {
   isNew?: boolean;
   schoolRequestData?: SchoolResourceRequest;
   offeredItems?: OfferedItem[];
+  // Itemized supply request (newer requests from the Search page form).
+  requestItems?: RequestLineItem[];
+  requestTree?: RequestTreeNode[];
+  requestCategoryIds?: string[];
   respondedAt?: number; // when the request was approved/denied
   isBroadcast?: boolean; // open to every school/partner rather than addressed to one
 }

@@ -5,8 +5,53 @@ import {
   Package, Backpack, Sparkles, Truck, Calendar, FileText, 
   CheckCircle2, Clock, AlertTriangle, ArrowRight, Utensils, Shirt, Book, Library, Laptop, Home, Palette
 } from 'lucide-react';
-import { ConnectionRequest, SchoolResourceRequest } from '../types';
-import Tag from './Tag';
+import { ConnectionRequest, RequestTreeNode, SchoolResourceRequest } from '../types';
+import Tag, { getCategoryIcon } from './Tag';
+import { formatItemQuantity } from '../lib/requestItems';
+
+// Follow-up answers and free-text details given at one level of an itemized request.
+function TreeNodeNotes({ node }: { node: RequestTreeNode }) {
+  if (!node.answers?.length && !node.details?.length) return null;
+  return (
+    <div className="mt-1 space-y-0.5 text-[11px] text-slate-500">
+      {node.answers?.map(a => (
+        <p key={a.questionId}>
+          <span className="font-semibold text-slate-600">{a.question}</span> {a.values.join(', ')}
+        </p>
+      ))}
+      {node.details?.map(d => (
+        <p key={d.fieldId}>
+          <span className="font-semibold text-slate-600">{d.label}</span> {d.value}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+// One selected subtype and everything picked under it, indented by depth.
+function TreeNodeRow({ node }: { node: RequestTreeNode }) {
+  const isFinal = !node.children?.length;
+  return (
+    <li>
+      <div className="flex items-start justify-between gap-3 py-1">
+        <span className={isFinal ? 'text-slate-700' : 'font-semibold text-slate-800'}>{node.label}</span>
+        {isFinal && (
+          <span className="font-bold text-slate-900 shrink-0">{formatItemQuantity(node)}</span>
+        )}
+      </div>
+      <TreeNodeNotes node={node} />
+      {!isFinal && (
+        <ul className="ml-2 pl-3 border-l border-slate-200">
+          {node.children.map(child => (
+            <React.Fragment key={child.id}>
+              <TreeNodeRow node={child} />
+            </React.Fragment>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
 
 interface RequestDetailModalProps {
   request: ConnectionRequest;
@@ -161,6 +206,39 @@ export default function RequestDetailModal({ request, onClose, onApprove, onDeny
               </div>
             )}
           </div>
+
+          {/* Itemized request: category → subtype → sub-subtype, with quantities */}
+          {request.requestTree && request.requestTree.length > 0 && (
+            <div className="border border-slate-200 rounded-[6px] p-4 bg-white">
+              <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Package size={16} className="text-brand-primary" />
+                  <h4 className="font-bold text-slate-900">Requested Items</h4>
+                </div>
+                <span className="text-[11px] text-slate-500 font-medium">
+                  {request.requestItems?.length ?? 0} items · {request.quantity.toLocaleString()} units
+                </span>
+              </div>
+              <div className="space-y-3 text-xs">
+                {request.requestTree.map(category => (
+                  <div key={category.id} className="p-3 rounded-[5px] bg-slate-50 border border-slate-100">
+                    <div className="flex items-center gap-1.5 font-bold text-brand-dark">
+                      {getCategoryIcon(category.label, 13)}
+                      {category.label}
+                    </div>
+                    <TreeNodeNotes node={category} />
+                    <ul className="mt-1.5">
+                      {category.children.map(child => (
+                        <React.Fragment key={child.id}>
+                          <TreeNodeRow node={child} />
+                        </React.Fragment>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* If Full School Request Form Data is attached, render the deep breakdown */}
           {data && (

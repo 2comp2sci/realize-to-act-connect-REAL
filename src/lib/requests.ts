@@ -10,8 +10,19 @@
 //                                   broadcast the request to every partner
 //   toName:       string | null     display name of the recipient (if any)
 //   toAvatar:     string | null     avatar URL of the recipient (if any)
-//   item:         string
-//   quantity:     number
+//   item:         string            one-line summary, e.g. "Backpacks (2 items); Food (3 items)"
+//   quantity:     number            total units across every line item
+//   requestItems: RequestLineItem[] | null   one entry per final type picked in the
+//                                   itemized request form: category, subtype path
+//                                   (ids + labels), quantity + unit, and any
+//                                   follow-up answers/details for that item
+//   requestTree:  RequestTreeNode[] | null   the same picks nested as chosen
+//                                   (category → subtype → sub-subtype), including
+//                                   answers/details given at every level, e.g. the
+//                                   age groups on a category or the material on T-shirts
+//   requestCategoryIds: string[]    catalog ids of the categories in the request
+//                                   (src/data/requestCatalog.ts), for array-contains
+//                                   queries; [] on older documents and offers
 //   distance:     string
 //   description:  string
 //   availability: AvailabilitySlot[] | null
@@ -46,7 +57,15 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { AvailabilitySlot, ConnectionRequest, OfferedItem, SchoolResourceRequest, UserType } from '../types';
+import {
+  AvailabilitySlot,
+  ConnectionRequest,
+  OfferedItem,
+  RequestLineItem,
+  RequestTreeNode,
+  SchoolResourceRequest,
+  UserType,
+} from '../types';
 
 const REQUESTS_COLLECTION = 'requests';
 
@@ -67,7 +86,13 @@ export interface NewRequestInput {
   offeredItems?: OfferedItem[];
   fromUserType?: UserType;
   availableUntil?: string;
+  requestItems?: RequestLineItem[];
+  requestTree?: RequestTreeNode[];
+  requestCategoryIds?: string[];
 }
+
+// JSON round-trip drops undefined optional fields, which Firestore rejects.
+const firestoreSafe = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
 /** Short relative time ("Just now", "5 mins ago", "3 days ago") for request cards. */
 export function formatTimeAgo(timestamp: number): string {
@@ -101,6 +126,9 @@ function toConnectionRequest(id: string, data: DocumentData, viewerUid: string):
     schoolRequestData: data.schoolRequestData ?? undefined,
     kind: data.kind === 'offer' ? 'offer' : 'request',
     offeredItems: data.offeredItems ?? undefined,
+    requestItems: data.requestItems ?? undefined,
+    requestTree: data.requestTree ?? undefined,
+    requestCategoryIds: data.requestCategoryIds ?? undefined,
     respondedAt: data.status !== 'pending' ? data.updatedAt?.toMillis?.() : undefined,
     isBroadcast: data.toUid === null,
     availableUntil: data.availableUntil ?? undefined,
@@ -178,8 +206,10 @@ export async function createRequest(input: NewRequestInput): Promise<string> {
     distance: input.distance ?? 'N/A',
     description: input.description ?? '',
     availability: input.availability ?? null,
-    // JSON round-trip drops undefined optional fields, which Firestore rejects.
-    schoolRequestData: input.schoolRequestData ? JSON.parse(JSON.stringify(input.schoolRequestData)) : null,
+    schoolRequestData: input.schoolRequestData ? firestoreSafe(input.schoolRequestData) : null,
+    requestItems: input.requestItems ? firestoreSafe(input.requestItems) : null,
+    requestTree: input.requestTree ? firestoreSafe(input.requestTree) : null,
+    requestCategoryIds: input.requestCategoryIds ?? [],
     kind: input.kind ?? 'request',
     offeredItems: input.offeredItems ?? null,
     fromUserType: input.fromUserType ?? null,
@@ -224,13 +254,14 @@ export interface SchoolSentRequest {
   item: string;
   quantity: number;
   additionalDetails?: string;
+  requestItems?: RequestLineItem[];
   timestamp?: number;
 }
 
 export async function recordSchoolSentRequest(data: SchoolSentRequest): Promise<string> {
   try {
     const ref = await addDoc(collection(db, 'requests-sent'), {
-      ...data,
+      ...firestoreSafe(data),
       createdAt: serverTimestamp(),
     });
     return ref.id;

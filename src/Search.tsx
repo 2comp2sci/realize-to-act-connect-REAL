@@ -11,6 +11,9 @@ import { db } from './lib/firebase';
 import { ConnectionRequest, SchoolResourceRequest, User } from './types';
 import { recordSchoolSentRequest, subscribeToSchoolSentRequests, createRequest } from './lib/requests';
 import { RESOURCE_CATEGORIES, CategoryDefinition } from './data/categories';
+import { REQUEST_CATALOG } from './data/requestCatalog';
+import { EMPTY_SELECTION, RequestSelectionState, buildRequest, validateSelection } from './lib/requestItems';
+import RequestItemPicker from './components/RequestItemPicker';
 import RequestDetailModal from './components/RequestDetailModal';
 import Tag, { getCategoryIcon } from './components/Tag';
 
@@ -104,15 +107,15 @@ export default function Search({ connections, setConnections, user }: SearchProp
   }, [connections]);
 
   // Deep Request Form State
-  const [requestCategory, setRequestCategory] = useState<string>('backpacks');
-  const [requestSubcategories, setRequestSubcategories] = useState<string[]>([]);
-  const [requestQuantity, setRequestQuantity] = useState<string>('100');
-  const [requestGradeBand, setRequestGradeBand] = useState<string>('All Elementary (K-5)');
+  const [requestCategory, setRequestCategory] = useState<string>(REQUEST_CATALOG[0].id);
+  // Every pick in the itemized request form, across all category tabs
+  // (src/lib/requestItems.ts). Switching tabs never discards it.
+  const [requestSelection, setRequestSelection] = useState<RequestSelectionState>(EMPTY_SELECTION);
+  const [requestGradeBand, setRequestGradeBand] = useState<string>('Elementary (K-5)');
   const [requestDeliveryNotes, setRequestDeliveryNotes] = useState<string>('');
   const [requestError, setRequestError] = useState<string>('');
 
   const activeFilterCategoryDef = RESOURCE_CATEGORIES.find(c => c.id === selectedCategory);
-  const activeRequestCategoryDef = RESOURCE_CATEGORIES.find(c => c.id === requestCategory) || RESOURCE_CATEGORIES[0];
 
   const getCategoryMatchCount = (catId: string) => {
     if (catId === 'all') return allPartners.length;
@@ -213,9 +216,8 @@ export default function Search({ connections, setConnections, user }: SearchProp
   const handleOpenRequestModal = (partner: any) => {
     setSelectedPartnerForRequest(partner);
     setIsBroadcastRequest(false);
-    setRequestCategory(partner.category || 'backpacks');
-    setRequestSubcategories([]);
-    setRequestQuantity(partner.quantity ? String(partner.quantity) : '100');
+    setRequestCategory(REQUEST_CATALOG.some(c => c.id === partner.category) ? partner.category : REQUEST_CATALOG[0].id);
+    setRequestSelection(EMPTY_SELECTION);
     setRequestDeliveryNotes('');
     setRequestError('');
     setShowCreateRequest(true);
@@ -224,20 +226,16 @@ export default function Search({ connections, setConnections, user }: SearchProp
   const handleOpenBroadcastModal = () => {
     setSelectedPartnerForRequest(null);
     setIsBroadcastRequest(true);
-    setRequestCategory('backpacks');
-    setRequestSubcategories([]);
-    setRequestQuantity('150');
+    setRequestCategory(REQUEST_CATALOG[0].id);
+    setRequestSelection(EMPTY_SELECTION);
     setRequestDeliveryNotes('');
     setRequestError('');
     setShowCreateRequest(true);
   };
 
-  const handleToggleRequestSubcategory = (subcatLabel: string) => {
-    setRequestSubcategories(prev => 
-      prev.includes(subcatLabel) 
-        ? prev.filter(s => s !== subcatLabel) 
-        : [...prev, subcatLabel]
-    );
+  const handleRequestSelectionChange = (next: RequestSelectionState) => {
+    setRequestSelection(next);
+    if (requestError) setRequestError('');
   };
 
   const handleOpenPartnerDetailsModal = (partner: any) => {
@@ -280,20 +278,23 @@ export default function Search({ connections, setConnections, user }: SearchProp
   };
 
   const handleSubmitRequest = async () => {
-    const qty = parseInt(requestQuantity);
-    if (!qty || qty <= 0) {
-      setRequestError('Please specify a valid quantity needed.');
+    const problem = validateSelection(requestSelection);
+    if (problem) {
+      setRequestError(problem);
       return;
     }
     if (!isBroadcastRequest && !selectedPartnerForRequest) return;
     if (isSubmitting) return;
 
-    const catDef = RESOURCE_CATEGORIES.find(c => c.id === requestCategory) || RESOURCE_CATEGORIES[0];
-    const itemsList = requestSubcategories.length > 0 
-      ? requestSubcategories.join(', ') 
-      : catDef.subcategories.slice(0, 2).map(s => s.label).join(', ');
-    const item = `${catDef.label} (${itemsList})`;
-    const description = requestDeliveryNotes.trim() || `Request for ${qty} units of ${catDef.label} (${requestGradeBand}) for student distribution.`;
+    // Nested tree + flat line items written to the request document; `item`
+    // and `quantity` stay as a one-line summary and total for request cards.
+    const built = buildRequest(requestSelection);
+    const item = built.summary;
+    const qty = built.totalQuantity;
+    const itemList = built.items
+      .map(line => (line.quantity === null ? line.label : `${line.quantity} ${line.unit} – ${line.label}`))
+      .join('\n');
+    const description = requestDeliveryNotes.trim() || `Request for ${built.categoryLabels.join(', ')} (${requestGradeBand}):\n${itemList}`;
 
     // Rich manifest describing the requesting organization and what it needs,
     // stored on the request document as `schoolRequestData`.
@@ -306,7 +307,7 @@ export default function Search({ connections, setConnections, user }: SearchProp
       state: user.state || user.location || '',
       requestScope: 'district',
       expectedStudentsInNeed: qty,
-      selectedCategories: [catDef.label, ...requestSubcategories],
+      selectedCategories: built.categoryLabels,
       logistics: {
         method: 'Realize to Act volunteer or partner drop-off direct to school facility',
         eventDate: 'Scheduled school distribution event',
@@ -326,6 +327,7 @@ export default function Search({ connections, setConnections, user }: SearchProp
           item,
           quantity: qty,
           additionalDetails: description,
+          requestItems: built.items,
         });
       }
 
@@ -345,6 +347,9 @@ export default function Search({ connections, setConnections, user }: SearchProp
         description,
         availability: user.allowAvailabilityView !== false ? user.availability : undefined,
         schoolRequestData: requestManifest,
+        requestItems: built.items,
+        requestTree: built.tree,
+        requestCategoryIds: built.categoryIds,
       });
 
       setSentIds(prev => [...new Set([...prev, ...targets.map((p: any) => p.id)])]);
@@ -1031,7 +1036,7 @@ export default function Search({ connections, setConnections, user }: SearchProp
               initial={{ opacity: 0, scale: 0.96, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 16 }}
-              className="relative bg-white rounded-[6px] shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200"
+              className="relative bg-white rounded-[6px] shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200"
             >
               <div className="p-6 border-b border-slate-100 flex justify-between items-start bg-slate-50/70">
                 <div>
@@ -1042,7 +1047,11 @@ export default function Search({ connections, setConnections, user }: SearchProp
                     {isBroadcastRequest ? 'Broadcast Supply Request' : `Send Request to ${selectedPartnerForRequest?.name}`}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Specify supply categories, items, quantity, and delivery details.
+                    Pick the items you need, with a quantity for each, then add delivery details.
+                  </p>
+                  <p className="text-xs text-brand-primary font-semibold mt-1.5 flex items-center gap-1">
+                    <Check size={12} />
+                    You can request multiple items, each with its own quantity, across multiple categories.
                   </p>
                 </div>
                 <button onClick={() => setShowCreateRequest(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
@@ -1057,74 +1066,12 @@ export default function Search({ connections, setConnections, user }: SearchProp
                   </div>
                 )}
 
-                {/* 1. Category */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                    1. Category*
-                  </label>
-                  <div className="flex flex-wrap p-1 bg-slate-100 rounded-[5px] gap-1">
-                    {RESOURCE_CATEGORIES.map(cat => {
-                      const isSelected = requestCategory === cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => {
-                            setRequestCategory(cat.id);
-                            setRequestSubcategories([]);
-                            setRequestError('');
-                          }}
-                          className={cn(
-                            "flex-1 min-w-[120px] py-2 px-2.5 rounded-[5px] text-xs font-bold transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer",
-                            isSelected 
-                              ? "bg-white text-brand-primary shadow-xs" 
-                              : "text-slate-600 hover:text-slate-900"
-                          )}
-                        >
-                          {getCategoryIcon(cat.label, 13)}
-                          <span>{cat.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* 2. Specific Items */}
-                <div className="p-4 rounded-[5px] border border-slate-200 bg-slate-50 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-                      2. Items ({activeRequestCategoryDef.label})
-                    </label>
-                    <span className="text-[11px] text-slate-400 font-medium">Select items</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {activeRequestCategoryDef.subcategories.map(subcat => {
-                      const isChecked = requestSubcategories.includes(subcat.label);
-                      return (
-                        <button
-                          key={subcat.id}
-                          type="button"
-                          onClick={() => handleToggleRequestSubcategory(subcat.label)}
-                          className={cn(
-                            "p-2.5 rounded-[5px] border text-left text-xs font-semibold transition-all flex items-center justify-between cursor-pointer",
-                            isChecked
-                              ? "bg-white border-brand-primary text-brand-primary shadow-xs"
-                              : "bg-white/60 border-slate-200 text-slate-700 hover:bg-white"
-                          )}
-                        >
-                          <span>{subcat.label}</span>
-                          <span className={cn(
-                            "w-4 h-4 rounded border flex items-center justify-center text-[10px]",
-                            isChecked ? "bg-brand-primary border-brand-primary text-white" : "border-slate-300"
-                          )}>
-                            {isChecked && <Check size={11} />}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <RequestItemPicker
+                  value={requestSelection}
+                  onChange={handleRequestSelectionChange}
+                  activeCategoryId={requestCategory}
+                  onActiveCategoryChange={setRequestCategory}
+                />
 
                 {/* 3. Grade Level */}
                 <div>
@@ -1150,52 +1097,10 @@ export default function Search({ connections, setConnections, user }: SearchProp
                   </div>
                 </div>
 
-                {/* 4. Quantity Needed */}
-                <div>
-                  <div className="flex justify-between items-center mb-1.5">
-                    <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      4. Quantity*
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400 font-medium mr-1">Quick pick:</span>
-                      {['50', '100', '250', '500'].map(q => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => {
-                            setRequestQuantity(q);
-                            if (requestError) setRequestError('');
-                          }}
-                          className={cn(
-                            "px-2 py-0.5 rounded-[4px] text-[10px] font-bold border transition-all cursor-pointer",
-                            requestQuantity === q
-                              ? "bg-brand-primary text-white border-brand-primary"
-                              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
-                          )}
-                        >
-                          {q}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <input 
-                    type="number" 
-                    placeholder="e.g. 100" 
-                    value={requestQuantity}
-                    onChange={(e) => {
-                      setRequestQuantity(e.target.value);
-                      if (requestError) setRequestError('');
-                    }}
-                    className="w-full px-4 py-3 rounded-[5px] border border-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary transition-all text-sm font-medium" 
-                    required
-                  />
-                  <p className="text-[11px] text-slate-400 mt-1">Total packages or units.</p>
-                </div>
-
-                {/* 5. Delivery & Notes */}
+                {/* 4. Delivery & Notes */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                    5. Delivery & Notes
+                    4. Delivery & Notes
                   </label>
                   <textarea 
                     rows={2}
