@@ -35,7 +35,7 @@ export const getCategoryIcon = (categoryOrItem: string, size: number = 13) => {
   if (lower.includes('tech') || lower.includes('laptop') || lower.includes('computer') || lower.includes('chromebook') || lower.includes('tablet')) return <Laptop size={size} />;
   if (lower.includes('book') || lower.includes('textbook') || lower.includes('literacy') || lower.includes('reader')) return <Book size={size} />;
   if (lower.includes('clean') || lower.includes('wipe') || lower.includes('sanit') || lower.includes('disinfect')) return <Home size={size} />;
-  if (lower.includes('stem') || lower.includes('art') || lower.includes('enrich') || lower.includes('craft') || lower.includes('paint')) return <Palette size={size} />;
+  if (lower.includes('stem') || lower.includes('science') || lower.includes('service') || lower.includes('art') || lower.includes('enrich') || lower.includes('craft') || lower.includes('paint')) return <Palette size={size} />;
   return <Package size={size} />;
 };
 
